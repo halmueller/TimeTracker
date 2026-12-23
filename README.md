@@ -23,11 +23,24 @@ Then use `TimeTracker status`, `TimeTracker report [--day|--week] [YYYY-MM-DD]`,
 Times are shown in hours, rounded to the nearest tenth. Totals are added up before rounding.
 
 Events are in `~/Library/Application Support/TimeTracker/events.csv`. `elapsed_seconds` is the length of
-the period (`working` or `away`) that the event ended. After a crash or power loss, the open period is
-closed at the last one-minute heartbeat and marked `recovered`. If the system clock is changed while
-working, a `clock_change` row splits the period so the total stays right.
+the period (`working` or `away`) that the event ended.
 
 Set `TIMETRACKER_DIR` to use another data folder when testing with `TimeTracker run`.
+
+## Edge cases
+
+- **Locked screen:** counts as work, including time at the lock screen after opening the lid.
+- **Sleep:** any sleep stops the timer. Closing the lid is logged as `sleep_lid`, other sleep as `sleep`.
+- **Lid closed with an external display:** the timer keeps running if the Mac stays awake.
+- **Crash or power loss:** the open period is closed at the last one-minute heartbeat and marked
+  `recovered`, so about a minute is lost at most.
+- **Cancelled logout:** the timer stops only when macOS actually ends the tracker, not when logout is requested.
+- **Background wakes (Power Nap):** not counted as work.
+- **System clock changed while working:** a `clock_change` row splits the period so the total stays right.
+- **Work past midnight:** reports split it between the two days.
+
+Not yet confirmed in real use: idle sleep, an external display with the lid closed, power loss, a cancelled
+logout, background wakes, and clock changes.
 
 ## Authors
 
