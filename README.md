@@ -2,6 +2,16 @@
 
 Records when this Mac account is in use: on screen and with the Mac awake. Locked-screen time counts.
 
+## Requirements
+
+- To run: macOS 13 or later
+- To build: Xcode 15 or later (Swift 5.9)
+- To run the tests: Xcode 16 or later
+
+Developed and tested only on macOS 27.3 (Apple silicon) with Swift 6.4; older versions are untested.
+
+## Install and use
+
     swift build -c release
     .build/release/TimeTracker install
 
