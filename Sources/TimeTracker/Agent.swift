@@ -37,13 +37,35 @@ enum System {
         return "\(String(cString: buffer))/\(id)"
     }
 
-    /// Returns a held lock, or nil if another process has it.
-    static func acquireLock(_ url: URL) -> Int32? {
+    /// False during background ("dark") wakes such as Power Nap, when graphics stay off.
+    static func fullyAwake() -> Bool {
+        let root = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard root != 0 else { return true }
+        defer { IOObjectRelease(root) }
+        let value = IORegistryEntryCreateCFProperty(root, "System Capabilities" as CFString, kCFAllocatorDefault, 0)?
+            .takeRetainedValue() as? Int
+        return value.map { $0 & 0x2 != 0 } ?? true  // kIOPMSystemCapabilityGraphics
+    }
+
+    private static func wholeFileLock() -> flock {
+        flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_WRLCK), l_whence: Int16(SEEK_SET))
+    }
+
+    /// Takes the lock until this process exits. Closing any descriptor for the file would release it.
+    static func acquireLock(_ url: URL) -> Bool {
         let fd = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { return nil }
-        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return fd }
-        close(fd)
-        return nil
+        guard fd >= 0 else { return false }
+        var lock = wholeFileLock()
+        return fcntl(fd, F_SETLK, &lock) == 0
+    }
+
+    /// Asks whether another process holds the lock, without taking it.
+    static func isLocked(_ url: URL) -> Bool {
+        let fd = open(url.path, O_RDWR | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var lock = wholeFileLock()
+        return fcntl(fd, F_GETLK, &lock) == 0 && lock.l_type != Int16(F_UNLCK)
     }
 }
 
@@ -51,15 +73,18 @@ final class Agent {
     private let store: Store
     private var tracker: Tracker
     private var sleptWithLid = false
+    /// Launched during a background wake, with no sleep or wake notification since.
+    private var awaitingFullWake = false
     private var signals: [DispatchSourceSignal] = []
 
     init(store: Store) throws {
+        // Lock before reading, so the log can't gain rows from an outgoing tracker afterwards.
+        guard System.acquireLock(store.lock) else { fail("already running") }
         self.store = store
         tracker = Tracker(last: try store.rows().last)
     }
 
     func run() throws -> Never {
-        guard System.acquireLock(store.lock) != nil else { fail("already running") }
         store.clearStopRequest()
 
         // Subscribe before reading the current state so no change is missed.
@@ -67,22 +92,27 @@ final class Agent {
         func on(_ name: Notification.Name, _ body: @escaping () -> Row?) {
             center.addObserver(forName: name, object: nil, queue: nil) { [self] _ in save(body()) }
         }
-        on(NSWorkspace.sessionDidBecomeActiveNotification) { self.tracker.switchedIn(at: Date()) }
-        on(NSWorkspace.sessionDidResignActiveNotification) { self.tracker.switchedOut(at: Date()) }
+        on(NSWorkspace.sessionDidBecomeActiveNotification) { self.tracker.switchedIn(at: .now) }
+        on(NSWorkspace.sessionDidResignActiveNotification) { self.tracker.switchedOut(at: .now) }
         on(NSWorkspace.willSleepNotification) {
+            self.awaitingFullWake = false
             self.sleptWithLid = System.lidClosed()
-            return self.tracker.slept(at: Date(), lid: self.sleptWithLid)
+            return self.tracker.slept(at: .now, lid: self.sleptWithLid)
         }
         on(NSWorkspace.didWakeNotification) {
+            self.awaitingFullWake = false
             let lid = self.sleptWithLid && !System.lidClosed()
-            return self.tracker.woke(at: Date(), lid: lid, onScreen: System.onScreen())
+            return self.tracker.woke(at: .now, lid: lid, onScreen: System.onScreen())
+        }
+        NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) {
+            [self] _ in save(tracker.checkClock(at: .now))
         }
         for number in [SIGTERM, SIGINT] {
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
             source.setEventHandler { [self] in
                 let logout = number == SIGTERM && !store.stopRequested
-                save(tracker.stopped(at: Date(), logout: logout))
+                save(tracker.stopped(at: .now, logout: logout))
                 store.clearStopRequest()
                 exit(0)
             }
@@ -94,11 +124,15 @@ final class Agent {
         let previous = store.lastSession()
         // With no history (first install) we can't know when login happened.
         let newLogin = previous != nil && previous != login
-        for row in tracker.launch(at: Date(), onScreen: System.onScreen(), newLogin: newLogin,
-                                  lastAlive: store.lastAlive()) { save(row) }
+        let lastAlive = store.lastAlive()
+        if tracker.isWorking && lastAlive == nil { NSLog("TimeTracker: no readable heartbeat to recover from") }
+        let awake = System.fullyAwake()
+        awaitingFullWake = !awake
+        for row in tracker.launch(at: .now, onScreen: System.onScreen(), awake: awake, newLogin: newLogin,
+                                  lastAlive: lastAlive) { save(row) }
         try store.saveSession(login)
 
-        let timer = Timer(timeInterval: 60, repeats: true) { [self] _ in beat() }
+        let timer = Timer(timeInterval: 60, repeats: true) { [self] _ in tick() }
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
         while true { RunLoop.main.run() }
@@ -107,6 +141,16 @@ final class Agent {
     private func save(_ row: Row?) {
         guard let row else { return }
         do { try store.append(row) } catch { fail("can't write log: \(error)") }
+        beat()
+    }
+
+    private func tick() {
+        // In case the full wake happened before we could be notified of it.
+        if awaitingFullWake && System.fullyAwake() {
+            awaitingFullWake = false
+            save(tracker.woke(at: .now, lid: false, onScreen: System.onScreen()))
+        }
+        save(tracker.checkClock(at: .now))
         beat()
     }
 

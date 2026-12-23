@@ -1,6 +1,9 @@
 # TimeTracker
 
-Records when this Mac account is in use: on screen and with the Mac awake. Locked-screen time counts.
+TimeTracker is a simple utility to track the time you spend in particular macOS accounts, handy if you
+need to track project time.
+
+It records when an account is in use: on screen and with the Mac awake. Locked-screen time counts.
 
 ## Requirements
 
@@ -20,7 +23,8 @@ Then use `TimeTracker status`, `TimeTracker report [--day|--week] [YYYY-MM-DD]`,
 
 Events are in `~/Library/Application Support/TimeTracker/events.csv`. `elapsed_seconds` is the length of
 the period (`working` or `away`) that the event ended. After a crash or power loss, the open period is
-closed at the last one-minute heartbeat and marked `recovered`.
+closed at the last one-minute heartbeat and marked `recovered`. If the system clock is changed while
+working, a `clock_change` row splits the period so the total stays right.
 
 Set `TIMETRACKER_DIR` to use another data folder when testing with `TimeTracker run`.
 

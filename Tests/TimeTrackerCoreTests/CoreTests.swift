@@ -6,53 +6,60 @@ import Testing
 
 func t(_ s: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 + s) }
 
+/// `steady` differs from the wall clock only when a test changes the clock.
+func m(_ wall: Double, steady: Double? = nil) -> Moment { Moment(wall: t(wall), steady: 5000 + (steady ?? wall)) }
+
+func tempStore() throws -> Store {
+    try Store(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+}
+
 func started() -> Tracker {
     var k = Tracker(last: nil)
-    _ = k.launch(at: t(0), onScreen: true, newLogin: true, lastAlive: nil)
+    _ = k.launch(at: m(0), onScreen: true, newLogin: true, lastAlive: nil)
     return k
 }
 
 @Test func sleepAndWakeRecordBothPeriods() {
     var k = started()
-    #expect(k.slept(at: t(100), lid: true) == Row(timestamp: t(100), event: .sleepLid, endedPeriod: .working, elapsed: 100))
-    #expect(k.woke(at: t(150), lid: true, onScreen: true) == Row(timestamp: t(150), event: .wakeLid, endedPeriod: .away, elapsed: 50))
+    #expect(k.slept(at: m(100), lid: true) == Row(timestamp: t(100), event: .sleepLid, endedPeriod: .working, elapsed: 100))
+    #expect(k.woke(at: m(150), lid: true, onScreen: true) == Row(timestamp: t(150), event: .wakeLid, endedPeriod: .away, elapsed: 50))
 }
 
 @Test func sleepWhileSwitchedAwayIsIgnored() {
     var k = started()
-    #expect(k.switchedOut(at: t(10))?.elapsed == 10)
-    #expect(k.slept(at: t(20), lid: true) == nil)
-    #expect(k.woke(at: t(30), lid: true, onScreen: false) == nil)
-    #expect(k.stopped(at: t(35), logout: true) == nil)
-    #expect(k.switchedIn(at: t(40))?.elapsed == 30)
+    #expect(k.switchedOut(at: m(10))?.elapsed == 10)
+    #expect(k.slept(at: m(20), lid: true) == nil)
+    #expect(k.woke(at: m(30), lid: true, onScreen: false) == nil)
+    #expect(k.stopped(at: m(35), logout: true) == nil)
+    #expect(k.switchedIn(at: m(40))?.elapsed == 30)
 }
 
 @Test func switchInBeforeWakeStartsOnce() {
     var k = started()
-    _ = k.switchedOut(at: t(10))
-    _ = k.slept(at: t(20), lid: false)
-    #expect(k.switchedIn(at: t(30)) == nil)
-    #expect(k.woke(at: t(31), lid: false, onScreen: true)?.event == .wake)
-    #expect(k.switchedIn(at: t(32)) == nil)
+    _ = k.switchedOut(at: m(10))
+    _ = k.slept(at: m(20), lid: false)
+    #expect(k.switchedIn(at: m(30)) == nil)
+    #expect(k.woke(at: m(31), lid: false, onScreen: true)?.event == .wake)
+    #expect(k.switchedIn(at: m(32)) == nil)
 }
 
 @Test func wakeToAnotherUserDoesNotStart() {
     var k = started()
-    _ = k.slept(at: t(10), lid: true)
-    #expect(k.woke(at: t(20), lid: true, onScreen: false) == nil)
-    #expect(k.switchedIn(at: t(30))?.elapsed == 20)
+    _ = k.slept(at: m(10), lid: true)
+    #expect(k.woke(at: m(20), lid: true, onScreen: false) == nil)
+    #expect(k.switchedIn(at: m(30))?.elapsed == 20)
 }
 
 @Test func crashIsClosedAtLastHeartbeat() {
     var k = Tracker(last: Row(timestamp: t(0), event: .login))
-    let rows = k.launch(at: t(500), onScreen: true, newLogin: true, lastAlive: t(120))
+    let rows = k.launch(at: m(500), onScreen: true, newLogin: true, lastAlive: t(120))
     #expect(rows.map(\.event) == [.recovered, .login])
     #expect(rows.map(\.elapsed) == [120, 380])
 }
 
 @Test func staleHeartbeatNeverGivesNegativeTime() {
     var k = Tracker(last: Row(timestamp: t(100), event: .login))
-    #expect(k.launch(at: t(500), onScreen: false, newLogin: false, lastAlive: t(5)).map(\.elapsed) == [0])
+    #expect(k.launch(at: m(500), onScreen: false, newLogin: false, lastAlive: t(5)).map(\.elapsed) == [0])
 }
 
 @Test func csvRoundTripsAndSurvivesTornLine() throws {
@@ -81,4 +88,69 @@ func started() -> Tracker {
     let yesterday = cal.dateInterval(of: .day, for: midnight.addingTimeInterval(-1))!
     #expect(Report.total(Report.clip(work, to: today)) == 900)
     #expect(Report.total(Report.clip(work, to: yesterday)) == 1200)
+}
+
+@Test func backwardClockChangeKeepsWork() {
+    var k = started()
+    #expect(k.checkClock(at: m(60)) == nil)
+    let change = k.checkClock(at: m(-3500, steady: 100))
+    #expect(change == Row(timestamp: t(-3500), event: .clockChange, endedPeriod: .working, elapsed: 100))
+    #expect(k.isWorking)
+    #expect(k.slept(at: m(-3450, steady: 150), lid: false)?.elapsed == 50)
+}
+
+@Test func forwardClockChangeAddsNoWork() {
+    var k = started()
+    #expect(k.slept(at: m(3700, steady: 100), lid: false)?.elapsed == 100)
+}
+
+@Test func slowClockDriftIsNotAChange() {
+    var k = started()
+    for i in 1...10 { #expect(k.checkClock(at: m(Double(i) * 61, steady: Double(i) * 60)) == nil) }
+}
+
+@Test func launchDuringBackgroundWakeWaitsForFullWake() {
+    var k = Tracker(last: Row(timestamp: t(0), event: .login))
+    let rows = k.launch(at: m(500), onScreen: true, awake: false, newLogin: false, lastAlive: t(100))
+    #expect(rows.map(\.event) == [.recovered])
+    #expect(k.slept(at: m(600), lid: true) == nil)
+    #expect(k.woke(at: m(900), lid: true, onScreen: true)?.elapsed == 800)
+}
+
+@Test func cutOffNumberIsNotTrusted() throws {
+    let store = try tempStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    let login = Row(timestamp: t(0), event: .login)
+    try store.append(login)
+    let h = try FileHandle(forWritingTo: store.log)
+    try h.seekToEnd()
+    try h.write(contentsOf: Data("2027-01-15T10:00:00Z,sleep,working,72".utf8))
+    try h.close()
+    #expect(try store.rows() == [login])
+    let next = Row(timestamp: t(60), event: .recovered, endedPeriod: .working, elapsed: 60)
+    try store.append(next)
+    #expect(try store.rows() == [login, next])
+}
+
+@Test func badElapsedValuesAreRejected() {
+    #expect(Store.decode("2027-01-15T10:00:00Z,sleep,working,-60") == nil)
+    #expect(Store.decode("2027-01-15T10:00:00Z,sleep,working,") == nil)
+    #expect(Store.decode("2027-01-15T10:00:00Z,sleep,working,60")?.elapsed == 60)
+}
+
+@Test func heartbeatRoundTrips() throws {
+    let store = try tempStore()
+    defer { try? FileManager.default.removeItem(at: store.directory) }
+    try store.beat(t(1))
+    try store.beat(t(2))
+    #expect(store.lastAlive() == t(2))
+}
+
+@Test func daysParseEvenWhenMidnightIsSkipped() {
+    // Chile's clocks went from 24:00 straight to 01:00 on this date.
+    let santiago = TimeZone(identifier: "America/Santiago")!
+    #expect(Report.parseDay("2024-09-08", timeZone: santiago) != nil)
+    #expect(Report.parseDay("2026-02-30") == nil)
+    #expect(Report.parseDay("2026-2-3") == nil)
+    #expect(Report.parseDay("nope") == nil)
 }

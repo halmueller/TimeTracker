@@ -16,18 +16,12 @@ DATE is YYYY-MM-DD.
 
 func parseDay(_ text: String?) -> Date {
     guard let text else { return Date() }
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.dateFormat = "yyyy-MM-dd"
-    guard let date = f.date(from: text) else { fail("bad date '\(text)'; use YYYY-MM-DD") }
+    guard let date = Report.parseDay(text) else { fail("bad date '\(text)'; use YYYY-MM-DD") }
     return date
 }
 
 func isRunning(_ store: Store) -> Bool {
-    guard FileManager.default.fileExists(atPath: store.lock.path) else { return false }
-    guard let fd = System.acquireLock(store.lock) else { return true }
-    close(fd)
-    return false
+    System.isLocked(store.lock)
 }
 
 func intervals(_ store: Store) throws -> [DateInterval] {
@@ -67,7 +61,7 @@ func reportWeek(_ store: Store, _ date: Date) throws {
 let args = Array(CommandLine.arguments.dropFirst())
 do {
     let directory = ProcessInfo.processInfo.environment["TIMETRACKER_DIR"].map { URL(fileURLWithPath: $0) }
-        ?? URL.applicationSupportDirectory.appendingPathComponent("TimeTracker")
+        ?? Store.defaultDirectory
     let store = try Store(directory: directory)
     switch (args.first, args.count) {
     case ("run", 1): try Agent(store: store).run()
