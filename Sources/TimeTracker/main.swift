@@ -1,3 +1,5 @@
+// Copyright © 2026 Hal Mueller
+
 import Foundation
 import TimeTrackerCore
 

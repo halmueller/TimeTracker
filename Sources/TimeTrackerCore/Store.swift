@@ -1,3 +1,5 @@
+// Copyright © 2026 Hal Mueller
+
 import Foundation
 
 /// Files in the data folder: the event log, the heartbeat, and small bits of agent state.

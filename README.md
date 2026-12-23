@@ -13,3 +13,12 @@ the period (`working` or `away`) that the event ended. After a crash or power lo
 closed at the last one-minute heartbeat and marked `recovered`.
 
 Set `TIMETRACKER_DIR` to use another data folder when testing with `TimeTracker run`.
+
+## Authors
+
+- Hal Mueller
+- Claude Code
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,4 +1,6 @@
 // swift-tools-version: 5.9
+// Copyright © 2026 Hal Mueller
+
 import PackageDescription
 
 let package = Package(
