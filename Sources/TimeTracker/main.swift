@@ -72,7 +72,7 @@ do {
         if let last = try store.rows().last {
             print("Last event: \(last.event.rawValue) at \(last.timestamp.formatted(date: .abbreviated, time: .standard))")
         }
-        print("Today: \(Report.format(dayTotal(try intervals(store), Date())))")
+        print("Today:\(Report.format(dayTotal(try intervals(store), Date())))")
     case ("report", 1): try reportDay(store, Date())
     case ("report", 2...3) where args[1] == "--day": try reportDay(store, parseDay(args.count > 2 ? args[2] : nil))
     case ("report", 2...3) where args[1] == "--week": try reportWeek(store, parseDay(args.count > 2 ? args[2] : nil))

@@ -154,3 +154,11 @@ func started() -> Tracker {
     #expect(Report.parseDay("2026-2-3") == nil)
     #expect(Report.parseDay("nope") == nil)
 }
+
+@Test func hoursRoundToNearestTenth() {
+    #expect(Report.format(0) == "   0.0 h")
+    #expect(Report.format(179) == "   0.0 h")
+    #expect(Report.format(180) == "   0.1 h")
+    #expect(Report.format(3599) == "   1.0 h")
+    #expect(Report.format(45_000) == "  12.5 h")
+}

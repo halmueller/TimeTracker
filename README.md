@@ -20,6 +20,7 @@ Developed and tested only on macOS 27.3 (Apple silicon) with Swift 6.4; older ve
 
 `install` copies the program to `~/.local/bin/TimeTracker` and adds a LaunchAgent for this account only.
 Then use `TimeTracker status`, `TimeTracker report [--day|--week] [YYYY-MM-DD]`, or `TimeTracker uninstall`.
+Times are shown in hours, rounded to the nearest tenth. Totals are added up before rounding.
 
 Events are in `~/Library/Application Support/TimeTracker/events.csv`. `elapsed_seconds` is the length of
 the period (`working` or `away`) that the event ended. After a crash or power loss, the open period is

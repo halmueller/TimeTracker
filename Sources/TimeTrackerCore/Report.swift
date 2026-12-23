@@ -37,7 +37,9 @@ public enum Report {
         Int(intervals.reduce(0) { $0 + $1.duration })
     }
 
+    /// Hours to the nearest tenth, padded so columns line up.
     public static func format(_ seconds: Int) -> String {
-        String(format: "%dh %02dm %02ds", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        let tenths = (seconds + 180) / 360
+        return String(format: "%4d.%d h", tenths / 10, tenths % 10)
     }
 }
